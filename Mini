@@ -1,0 +1,143 @@
+CREATE DATABASE SESSION08_MINI_PROJECT;
+USE SESSION08_MINI_PROJECT;
+
+CREATE TABLE Patients(
+    Patient_ID CHAR(50) PRIMARY KEY CHECK(Patient_ID LIKE 'BN%'),
+    Patient_Name VARCHAR(50) NOT NULL,
+    Patient_DOB DATE NOT NULL,
+    Patient_Phone CHAR(12) NOT NULL,
+    Patient_Address VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE Doctors(
+    Doctor_ID CHAR(50) PRIMARY KEY CHECK(Doctor_ID LIKE 'BS%'),
+    Doctor_Name VARCHAR(50) NOT NULL,
+    Doctor_Specialty VARCHAR(50) NOT NULL,
+    Doctor_Experience INT NOT NULL CHECK (Doctor_Experience >= 0),
+    Doctor_Status TINYINT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE Appointments(
+    App_ID CHAR(50) PRIMARY KEY CHECK(App_ID LIKE 'PK%'),
+    Patient_ID CHAR(50),
+    Doctor_ID CHAR(50),
+    App_Date DATE NOT NULL,
+    App_Cost DECIMAL(12, 2),
+    App_Status ENUM('Completed', 'Pending', 'Cancelled') NOT NULL DEFAULT 'Pending',
+    FOREIGN KEY (Patient_ID) REFERENCES Patients(Patient_ID),
+    FOREIGN KEY (Doctor_ID) REFERENCES Doctors(Doctor_ID)
+);
+
+CREATE TABLE Prescriptions(
+    Pres_ID INT PRIMARY KEY AUTO_INCREMENT,
+    App_ID CHAR(50) UNIQUE, 
+    Pres_Medicine_Details TEXT,
+    Pres_Total_Meds_Cost DECIMAL(12, 2) DEFAULT 0,
+    FOREIGN KEY (App_ID) REFERENCES Appointments(App_ID)
+);
+
+INSERT INTO Patients VALUES
+('BN001', 'Nguyễn Thị Hà', '2000-05-15', '0901111222', 'Hà Nội'),
+('BN002', 'Trần Thu Bình', '1998-08-20', '0912222333', 'Hải Phòng'),
+('BN003', 'Lê Văn Chiến', '1999-07-26', '0983333444', 'Hà Nội'),
+('BN004', 'Nguyễn Xuân Bách', '1998-03-31', '0964444555', 'Đà Nẵng'),
+('BN005', 'Trần Minh Cường', '1995-02-19', '0975555666', 'Hà Nội');
+
+INSERT INTO Doctors VALUES
+('BS001', 'Nguyễn Lân Việt', 'Tim mạch', 18, 1),
+('BS002', 'Trần Ngọc Lương', 'Ngoại khoa', 15, 1),
+('BS003', 'Nguyễn Chấn Hùng', 'Ung Bướu', 16, 0),
+('BS004', 'Nguyễn Văn Liệu', 'Thần Kinh', 13, 1),
+('BS005', 'Nguyễn Viết Tiến', 'Phụ khoa', 12, 1);
+
+INSERT INTO Appointments VALUES
+('PK001', 'BN001', 'BS001', '2026-05-13', 500000, 'Completed'),
+('PK002', 'BN002', 'BS002', '2026-04-16', 300000, 'Completed'),
+('PK003', 'BN001', 'BS003', '2026-03-29', 700000, 'Completed'),
+('PK004', 'BN003', 'BS001', '2026-05-13', 400000, 'Pending'),
+('PK005', 'BN004', 'BS004', '2026-04-12', 200000, 'Cancelled'),
+('PK006', 'BN002', 'BS002', '2026-05-08', 300000, 'Completed');
+
+INSERT INTO Prescriptions(App_ID, Pres_Medicine_Details, Pres_Total_Meds_Cost) VALUES
+('PK001', 'Aspirin, Beta-blocker', 1500000),
+('PK002', 'Vitamin C, Paracetamol', 130000),
+('PK003', 'Neurobion, Ginkgo Biloba', 3500000);
+
+
+-- 1. Tăng chi phí khám
+UPDATE Appointments 
+SET App_Cost = App_Cost + 50000
+WHERE Doctor_ID IN (SELECT Doctor_ID FROM Doctors WHERE Doctor_Specialty = 'Tim mạch');
+
+-- 2. Xóa bác sĩ Nguyễn Lân Việt
+/* 
+Giải thích: Không xóa đc vì có khóa ngoại 
+'BS001' đang liên kết trong bảng Appointments (PK001, PK004)
+Giải quyết: Xóa dữ liệu liên quan ở bảng con trước
+*/
+-- SELECT App_ID FROM Appointments WHERE Doctor_ID = 'BS001' để tìm các đơn thuốc PK001, PK004 của bác sĩ BS001
+-- Ngoài ra còn có thể xóa mềm bằng cách thêm status cho bác sĩ là retired để coi như nghỉ hưu 
+DELETE FROM Prescriptions WHERE App_ID IN (SELECT App_ID FROM Appointments WHERE Doctor_ID = 'BS001');
+DELETE FROM Appointments WHERE Doctor_ID = 'BS001';
+DELETE FROM Doctors WHERE Doctor_ID = 'BS001';
+
+-- 1. Danh sách  khám đã hoàn thành ngày mới nhất lên đầu
+SELECT App_ID, Doctor_ID, App_Date, App_Cost 
+FROM Appointments 
+WHERE App_Status = 'Completed' 
+ORDER BY App_Date DESC;
+
+-- 2. Tìm bệnh nhân ở Hà Nội có SĐT bắt đầu là 090
+SELECT Patient_ID, Patient_Phone, Patient_Name 
+FROM Patients 
+WHERE Patient_Address = 'Hà Nội' AND Patient_Phone LIKE '090%';
+
+-- 3. Lấy thông tin 3 người tiếp theo
+SELECT Patient_ID, Patient_Name, Patient_DOB 
+FROM Patients 
+LIMIT 3 OFFSET 2;
+
+-- 1. Tổng số tiền cần thu Khám + Thuốc
+SELECT 
+    p.Patient_ID, 
+    p.Patient_Name, 
+    d.Doctor_Name, 
+    a.App_Cost + pr.Pres_Total_Meds_Cost AS Total_Bill
+FROM Appointments a
+JOIN Patients p ON a.Patient_ID = p.Patient_ID
+JOIN Doctors d ON a.Doctor_ID = d.Doctor_ID
+LEFT JOIN Prescriptions pr ON a.App_ID = pr.App_ID;
+
+-- 2. Thống kê KPI bác sĩ Số lượt khám >= 2
+SELECT 
+    d.Doctor_ID, 
+    d.Doctor_Name, 
+    COUNT(a.App_ID) AS Total_Appointments,
+    SUM(a.App_Cost) AS Total_Revenue
+FROM Doctors d
+JOIN Appointments a ON d.Doctor_ID = a.Doctor_ID
+GROUP BY d.Doctor_ID
+HAVING COUNT(a.App_ID) >= 2;
+
+-- 3. Thanh tra: Khám xong (Completed) nhưng không kê đơn
+SELECT a.App_ID, a.Patient_ID, a.App_Date
+FROM Appointments a
+LEFT JOIN Prescriptions pr ON a.App_ID = pr.App_ID
+WHERE a.App_Status = 'Completed' AND pr.Pres_ID IS NULL;
+
+-- 1. Bác sĩ có kinh nghiệm cao hơn mức trung bình
+SELECT Doctor_ID, Doctor_Name, Doctor_Experience
+FROM Doctors
+WHERE Doctor_Experience > (SELECT AVG(Doctor_Experience) FROM Doctors);
+
+-- 2. Bệnh nhân đã tạo phiếu nhưng chưa khám Pending
+SELECT Patient_ID, Patient_Name, Patient_Phone
+FROM Patients
+WHERE Patient_ID IN (SELECT Patient_ID FROM Appointments WHERE App_Status = 'Pending');
+
+-- 3. Phiếu khám có chi phí khám đắt nhất
+SELECT p.Patient_Name, d.Doctor_Name, a.App_Date, a.App_Cost
+FROM Appointments a
+JOIN Patients p ON a.Patient_ID = p.Patient_ID
+JOIN Doctors d ON a.Doctor_ID = d.Doctor_ID
+WHERE a.App_Cost = (SELECT MAX(App_Cost) FROM Appointments);
